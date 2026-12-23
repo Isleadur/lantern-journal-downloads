@@ -1,0 +1,41 @@
+name: Try the native Lamppost
+# A trial, not a download: builds rust/lamppost-native, tries it on a clean Windows computer and keeps the result in a hidden (draft) release.
+on:
+  push:
+    branches: [claude/project-thread-3b3ld5]
+permissions:
+  contents: write
+concurrency:
+  group: native-lamppost
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: rust/lamppost-native
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Isleadur/lantern-journal
+          ref: claude/project-thread-3b3ld5
+          token: ${{ secrets.CODE_KEY }}
+          persist-credentials: false
+      - name: Build
+        run: |
+          New-Item -ItemType Directory -Force out|Out-Null
+          cargo build --release *> out/build.txt; if($LASTEXITCODE){Write-Host 'FAIL build';exit 1}
+          cargo test --release *> out/test.txt; $t=$LASTEXITCODE; Select-String 'test result' out/test.txt|ForEach-Object{Write-Host $_.Line}; if($t){exit 1}
+          Copy-Item target/release/Lamppost.exe 'out/Lamppost-Rust-Trial.exe'
+      - name: Try it
+        run: ./try.ps1 -Exe target/release/Lamppost.exe
+      - name: Keep the result (hidden)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DL: ${{ github.repository }}
+        run: |
+          gh release view trial-native-lamppost -R $env:DL *>$null; if($LASTEXITCODE){gh release create trial-native-lamppost -R $env:DL --draft --title 'Native Lamppost, trial' --notes 'Hidden. A trial.' | Out-Null}
+          gh release upload trial-native-lamppost (Get-ChildItem out -File).FullName -R $env:DL --clobber *>$null; Write-Host "kept: $LASTEXITCODE"
