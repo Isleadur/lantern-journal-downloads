@@ -1,0 +1,62 @@
+name: Build Lamppost for Windows
+# Lamppost in Rust (rust/lamppost-native in the code). Started by hand, or by watch.yml when the code has changed.
+# Without "publish" the result goes in a hidden (draft) release, as a trial. The log is public: print no code.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Let people download the result
+        type: boolean
+        default: false
+permissions:
+  contents: write
+# One at a time. A running build finishes, so the installer is never half replaced.
+concurrency:
+  group: build-lamppost-windows
+  cancel-in-progress: false
+jobs:
+  windows:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      # higher than every Electron build (1.0.1000 and on), or installed ones would not see it as new
+      NUM: ${{ github.run_number }}
+      GH_TOKEN: ${{ github.token }}
+      DL: ${{ github.repository }}
+      REL: ${{ inputs.publish && 'lamppost' || 'trial-lamppost' }}
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: rust/lamppost-native
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Isleadur/lantern-journal
+          ref: main
+          token: ${{ secrets.CODE_KEY }}
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/lamppost-native/target
+          key: lamppost-windows-${{ github.run_number }}
+          restore-keys: lamppost-windows-
+      - name: Build
+        run: |
+          New-Item -ItemType Directory -Force out|Out-Null; Copy-Item ../../launcher/notes.json assets/notes.json
+          cargo test --locked *> out/test.txt; $t=$LASTEXITCODE; Select-String 'test result' out/test.txt|ForEach-Object{Write-Host $_.Line}; if($t){exit 1}
+          choco install nsis -y --no-progress *> out/nsis.txt; $nsis="${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          function Make($version,$to){$env:LAMPPOST_BUILD=$version; cargo build --release --locked *> "out/build.txt"; if($LASTEXITCODE){Write-Host 'FAIL build';exit 1}
+            & $nsis -V2 "-DVERSION=$version" "-DEXE=$pwd\target\release\Lamppost.exe" "-DOUT=$pwd\out\$to" setup/lamppost.nsi *> out/setup.txt; if($LASTEXITCODE){Write-Host 'FAIL installer';exit 1}}
+          Make '1.0.1' 'Lamppost-1.exe'; Make '1.0.2' 'Lamppost-2.exe'; Make "1.0.$(5000+$env:NUM)" 'Lamppost-Setup.exe'
+      - name: Take the place of the one before, and update
+        run: ./setup/takeover.ps1
+      - name: Put it in the downloads
+        run: |
+          $v="1.0.$(5000+$env:NUM)"; $f=Get-Item out/Lamppost-Setup.exe
+          $s=[Convert]::ToBase64String([Security.Cryptography.SHA512]::Create().ComputeHash([IO.File]::ReadAllBytes($f.FullName)))
+          "version: $v`nfiles:`n  - url: Lamppost-Setup.exe`n    sha512: $s`n    size: $($f.Length)`npath: Lamppost-Setup.exe`nsha512: $s`nreleaseDate: '$((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ'))'`n"|Set-Content -NoNewline out/Lamppost.yml
+          gh release view $env:REL -R $env:DL *>$null; if($LASTEXITCODE){gh release create $env:REL -R $env:DL --draft --title Lamppost --notes 'A trial.'|Out-Null}
+          foreach($n in 'Lamppost-Setup.exe','Lamppost.yml'){gh release upload $env:REL "out/$n" -R $env:DL --clobber; if($LASTEXITCODE){exit 1}}
