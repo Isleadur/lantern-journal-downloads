@@ -1,6 +1,6 @@
 name: Try the native Study
 # A trial, not a download: builds rust/study-native, tries it on a clean Windows computer and keeps the result in a hidden (draft) release.
-# Try 4: everything in the README of rust/study-native, Writing partner too.
+# Try 5: earlier versions, installer and updating itself.
 on:
   push:
     branches: [claude/project-thread-oxobfn]
@@ -54,3 +54,43 @@ jobs:
         run: |
           gh release view trial-native-study -R $env:DL *>$null; if($LASTEXITCODE){gh release create trial-native-study -R $env:DL --draft --title 'Native Study, trial' --notes 'Hidden. A trial.' | Out-Null}
           gh release upload trial-native-study (Get-ChildItem out -File).FullName -R $env:DL --clobber *>$null; Write-Host "kept: $LASTEXITCODE"
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: rust/study-native
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Isleadur/lantern-journal
+          ref: claude/project-thread-oxobfn
+          token: ${{ secrets.CODE_KEY }}
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/study-native/target
+          key: native-study-installer-${{ github.run_number }}
+          restore-keys: |
+            native-study-installer-
+            native-study-
+      - name: Build two versions
+        run: |
+          New-Item -ItemType Directory -Force out|Out-Null
+          choco install nsis -y --no-progress *> out/nsis.txt; $nsis="${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          foreach($n in 1,2){
+            $env:STUDY_BUILD="1.0.$n"; cargo build --release *> "out/build-$n.txt"; if($LASTEXITCODE){Write-Host 'FAIL build';exit 1}
+            & $nsis -V2 "-DVERSION=1.0.$n" "-DEXE=$pwd\target\release\LanternStudy.exe" "-DOUT=$pwd\out\Study-$n.exe" setup/study.nsi *> "out/setup-$n.txt"; if($LASTEXITCODE){Write-Host 'FAIL installer';exit 1}}
+      - name: Take the place of the present one, and update
+        run: ./setup/takeover.ps1
+      - name: Keep the result (hidden)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DL: ${{ github.repository }}
+        run: |
+          gh release view trial-native-study-installer -R $env:DL *>$null; if($LASTEXITCODE){gh release create trial-native-study-installer -R $env:DL --draft --title 'Native Study, installer, trial' --notes 'Hidden. A trial.' | Out-Null}
+          foreach($f in (Get-ChildItem out -File).FullName){gh release upload trial-native-study-installer $f -R $env:DL --clobber *>$null; if($LASTEXITCODE){Write-Host "not kept: $f"}}; exit 0
