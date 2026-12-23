@@ -1,0 +1,48 @@
+name: Try the native Study
+# A trial, not a download: builds rust/study-native, tries it on a clean Windows computer and keeps the result in a hidden (draft) release.
+on:
+  push:
+    branches: [claude/project-thread-oxobfn]
+permissions:
+  contents: write
+concurrency:
+  group: native-study
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: rust/study-native
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Isleadur/lantern-journal
+          ref: claude/project-thread-oxobfn
+          token: ${{ secrets.CODE_KEY }}
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/study-native/target
+          key: native-study-${{ github.run_number }}
+          restore-keys: native-study-
+      - name: Build
+        run: |
+          New-Item -ItemType Directory -Force out|Out-Null
+          cargo build --release *> out/build.txt; if($LASTEXITCODE){Write-Host 'FAIL build';exit 1}
+          cargo test --lib --bins *> out/test.txt; $t=$LASTEXITCODE; Select-String 'test result' out/test.txt|ForEach-Object{Write-Host $_.Line}; if($t){exit 1}
+          Copy-Item target/release/LanternStudy.exe 'out/Lantern-Study-Rust-Trial.exe'
+      - name: Try it
+        run: ./try.ps1 -Exe target/release/LanternStudy.exe
+      - name: Keep the result (hidden)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DL: ${{ github.repository }}
+        run: |
+          gh release view trial-native-study -R $env:DL *>$null; if($LASTEXITCODE){gh release create trial-native-study -R $env:DL --draft --title 'Native Study, trial' --notes 'Hidden. A trial.' | Out-Null}
+          gh release upload trial-native-study (Get-ChildItem out -File).FullName -R $env:DL --clobber *>$null; Write-Host "kept: $LASTEXITCODE"
