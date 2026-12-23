@@ -23,7 +23,7 @@ jobs:
           ref: claude/project-thread-oxobfn
           token: ${{ secrets.CODE_KEY }}
           persist-credentials: false
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
@@ -34,8 +34,15 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force out|Out-Null
           cargo build --release *> out/build.txt; if($LASTEXITCODE){Write-Host 'FAIL build';exit 1}
-          cargo test --lib --bins *> out/test.txt; $t=$LASTEXITCODE; Select-String 'test result' out/test.txt|ForEach-Object{Write-Host $_.Line}; if($t){exit 1}
+          cargo test --release --lib --bins *> out/test.txt; $t=$LASTEXITCODE; Select-String 'test result' out/test.txt|ForEach-Object{Write-Host $_.Line}; if($t){exit 1}
           Copy-Item target/release/LanternStudy.exe 'out/Lantern-Study-Rust-Trial.exe'
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/study-native/target
+          key: native-study-${{ github.run_number }}
       - name: Try it
         run: ./try.ps1 -Exe target/release/LanternStudy.exe
       - name: Keep the result (hidden)
