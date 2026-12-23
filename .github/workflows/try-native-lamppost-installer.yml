@@ -1,0 +1,51 @@
+name: Try the installer of the native Lamppost
+# A trial, not a download: two versions of the installer, tried on a clean Windows computer over the present Lamppost and over each other.
+on:
+  push:
+    branches: [claude/project-thread-3b3ld5]
+    paths: ['.github/workflows/try-native-lamppost-installer.yml']
+permissions:
+  contents: write
+concurrency:
+  group: native-lamppost-installer
+  cancel-in-progress: true
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: rust/lamppost-native
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Isleadur/lantern-journal
+          ref: claude/project-thread-3b3ld5
+          token: ${{ secrets.CODE_KEY }}
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/lamppost-native/target
+          key: native-lamppost-none
+          restore-keys: native-lamppost-
+      - name: Build two versions
+        run: |
+          New-Item -ItemType Directory -Force out|Out-Null; Copy-Item ../../launcher/notes.json assets/notes.json
+          $nsis=@("${env:ProgramFiles(x86)}\NSIS\makensis.exe","$env:ProgramFiles\NSIS\makensis.exe")|Where-Object{Test-Path $_}|Select-Object -First 1
+          if(!$nsis){choco install nsis -y --no-progress *> out/nsis.txt;$nsis="${env:ProgramFiles(x86)}\NSIS\makensis.exe"}
+          foreach($n in 1,2){
+            $env:LAMPPOST_BUILD="1.0.$n"; cargo build --release *> "out/build-$n.txt"; if($LASTEXITCODE){Write-Host 'FAIL build';exit 1}
+            & $nsis -V2 "-DVERSION=1.0.$n" "-DEXE=$pwd\target\release\Lamppost.exe" "-DOUT=$pwd\out\Lamppost-$n.exe" setup/lamppost.nsi *> "out/setup-$n.txt"; if($LASTEXITCODE){Write-Host 'FAIL installer';exit 1}}
+      - name: Take the place of the present one, and update
+        run: ./setup/takeover.ps1
+      - name: Keep the result (hidden)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DL: ${{ github.repository }}
+        run: |
+          gh release view trial-native-installer -R $env:DL *>$null; if($LASTEXITCODE){gh release create trial-native-installer -R $env:DL --draft --title 'Native Lamppost, installer, trial' --notes 'Hidden. A trial.' | Out-Null}
+          gh release upload trial-native-installer (Get-ChildItem out -File).FullName -R $env:DL --clobber *>$null; Write-Host "kept: $LASTEXITCODE"
