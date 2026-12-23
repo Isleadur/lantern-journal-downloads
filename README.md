@@ -1,2 +1,4 @@
 # lantern-journal-downloads
-Installers for Lantern Journal and Lantern Pro (Windows, Mac, Linux, Android). Built automatically.
+Installers for Lantern Journal, Lantern Pro, Lantern Study and Lamppost (Windows, Mac, Linux, Android). Built automatically.
+
+Get them from https://lantern-apps.pages.dev/about/

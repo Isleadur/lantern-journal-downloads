@@ -1,0 +1,155 @@
+name: Build Lamppost
+# Builds the installers here, because builds are free in a public project. The code itself stays in a private one and is only read.
+# Started by hand, or by watch.yml when the code has changed. Without "publish" the files go in a hidden (draft) release, as a trial.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Let people download the result
+        type: boolean
+        default: false
+permissions:
+  contents: write
+# One at a time. A running build finishes, so no installer is left half replaced.
+concurrency:
+  group: build-lamppost
+  cancel-in-progress: false
+env:
+  DL: ${{ github.repository }}
+  REL: ${{ inputs.publish && 'lamppost' || 'trial-lamppost' }}
+jobs:
+  place:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      num: ${{ steps.n.outputs.num }}
+    steps:
+      - name: Look for the code key
+        env:
+          KEY: ${{ secrets.CODE_KEY }}
+        run: if [ -z "$KEY" ]; then echo "The secret CODE_KEY is missing"; exit 1; fi
+      # The builds used to run elsewhere, with their own count. Apps only update to a higher number, so this count starts at 1000.
+      - id: n
+        run: echo "num=$((1000+GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release view "$REL" -R "$DL" >/dev/null 2>&1 || gh release create "$REL" -R "$DL" ${{ inputs.publish && '--latest=false' || '--draft' }} --title "Lamppost" --notes "Installers for Lamppost. Get them from https://lantern-apps.pages.dev/launcher/"
+  desktop:
+    needs: place
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: lamppost-app
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Isleadur/lantern-journal
+          ref: main
+          token: ${{ secrets.CODE_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npx electron-builder --publish never --config builder.json --config.extraMetadata.version=1.0.${{ needs.place.outputs.num }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Try it on Windows (install, open, close, remove)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          function Exe(){Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Lamppost.exe' -ErrorAction SilentlyContinue|Select-Object -First 1}
+          # Eight first installs, each on a clean computer (removed in between), then one over the one before. An installer that reads
+          # past the end of a piece of memory crashes now and then, and only at a first install: electron-builder 25 did (22 Dec 2026).
+          function Crash(){Get-WinEvent -FilterHashtable @{LogName='Application';ProviderName='Application Error'} -MaxEvents 2 -ErrorAction SilentlyContinue|ForEach-Object{Write-Host $_.Message}}
+          function Install(){$q=Start-Process dist/Lamppost-Setup.exe -ArgumentList '/S' -Wait -PassThru;for($i=0;$i -lt 20 -and !(Exe);$i++){Start-Sleep 1};Write-Host "exit $($q.ExitCode) after $i s: $([bool](Exe))";$q.ExitCode -eq 0 -and [bool](Exe)}
+          foreach($t in 1..8){
+            if(!(Install)){Crash;Write-Host "FAIL first install $t";exit 1}
+            if($t -lt 8){$x=Exe;$u=Get-ChildItem $x.DirectoryName -Filter 'Uninstall*.exe'|Select-Object -First 1;Start-Process $u.FullName -ArgumentList '/S' -Wait
+              for($i=0;$i -lt 40 -and (Test-Path $x.DirectoryName);$i++){Start-Sleep 1};if(Test-Path $x.DirectoryName){Write-Host "FAIL still there after removing, round $t";exit 1}
+              $k=@(Get-ChildItem HKCU:\Software -ErrorAction SilentlyContinue|Where-Object{$_.GetValue('InstallLocation') -like '*lamppost*'});if($k){Write-Host "FAIL the install place is remembered, so this is no first install";exit 1}}}
+          Write-Host 'PASS eight first installs'
+          if(!(Install)){Crash;Write-Host 'FAIL install over the one before';exit 1};Write-Host 'PASS install over the one before'
+          $e=Exe
+          Write-Host "PASS installed $($e.VersionInfo.FileVersion)"
+          Start-Process $e.FullName -ArgumentList '--remote-debugging-port=9222';Start-Sleep 15
+          node test.js 9222 install;if($LASTEXITCODE){exit 1}
+          Start-Sleep 5;if(!(Get-Process 'Lantern-Journal-Setup' -ErrorAction SilentlyContinue)){Write-Host 'FAIL the installer did not start';exit 1};Write-Host 'PASS one click starts the installer'
+          taskkill /f /im 'Lantern-Journal-Setup.exe'|Out-Null;taskkill /f /im 'Lamppost.exe'|Out-Null;Start-Sleep 3
+          Invoke-WebRequest https://lantern-apps.pages.dev/download/Lantern-Journal-Setup.exe -OutFile j.exe
+          Start-Process ./j.exe -ArgumentList '/S' -Wait
+          Start-Process $e.FullName -ArgumentList '--remote-debugging-port=9222'
+          Start-Sleep 20
+          node test.js 9222
+          if($LASTEXITCODE){exit 1}
+          node test.js 9222 open;if($LASTEXITCODE){exit 1}
+          Start-Sleep 6;if(!(Get-Process 'Lantern Journal' -ErrorAction SilentlyContinue)){Write-Host 'FAIL Lantern Journal did not open';exit 1};Write-Host 'PASS opens the installed Lantern Journal'
+          taskkill /f /im 'Lamppost.exe'|Out-Null
+          $u=Get-ChildItem $e.DirectoryName -Filter 'Uninstall*.exe'|Select-Object -First 1
+          Start-Process $u.FullName -ArgumentList '/S' -Wait;Start-Sleep 12
+          if(Test-Path $e.FullName){Write-Host 'FAIL still there after removing';exit 1};Write-Host 'PASS removed'
+      - name: Put it in the downloads
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$RUNNER_OS" in
+            Windows) F="dist/Lamppost-Setup.exe dist/Lamppost.yml";;
+            macOS) F="dist/Lamppost.dmg";;
+            *) F="dist/Lamppost.AppImage";;
+          esac
+          ls -la $F && gh release upload "$REL" $F -R "$DL" --clobber
+  android:
+    needs: place
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Isleadur/lantern-journal
+          ref: main
+          token: ${{ secrets.CODE_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm install -g @bubblewrap/cli@1 --no-audit --no-fund
+      - name: Point Bubblewrap at the runner's Java and Android SDK
+        run: |
+          if [ ! -e "$ANDROID_HOME/tools" ]; then sudo ln -sfn "$ANDROID_HOME/cmdline-tools/latest" "$ANDROID_HOME/tools"; fi
+          mkdir -p ~/.bubblewrap
+          echo "{\"jdkPath\":\"$JAVA_HOME\",\"androidSdkPath\":\"$ANDROID_HOME\"}" > ~/.bubblewrap/config.json
+      - name: Check for the signing key
+        id: key
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: if [ -n "$KS" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "No signing key here yet, so the last Android app stays." >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Build Android app
+        if: steps.key.outputs.ok == 'true'
+        working-directory: lamppost-app/android
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          RAW_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          printf '%s' "$KS" | LC_ALL=C tr -cd 'A-Za-z0-9+/=' | base64 -d > lantern.keystore
+          export BUBBLEWRAP_KEYSTORE_PASSWORD="$(printf '%s' "$RAW_PW" | LC_ALL=C tr -cd 'A-Za-z0-9_-')"
+          export BUBBLEWRAP_KEY_PASSWORD="$BUBBLEWRAP_KEYSTORE_PASSWORD"
+          # The icons come from the live site: wait until it shows the ones of this version.
+          for u in $(jq -r '.iconUrl,.maskableIconUrl' twa-manifest.json); do ok=; for i in $(seq 30); do curl -fsSL "$u?b=${{ github.run_id }}-$i" -o live.png && cmp -s live.png "$GITHUB_WORKSPACE/icons/$(basename "$u")" && ok=1 && break; sleep 20; done; rm -f live.png; [ -n "$ok" ] || { echo "The live site does not have the new icon yet: $u"; exit 1; }; done
+          jq ".appVersionCode=${{ needs.place.outputs.num }} | .appVersionName=\"1.0.${{ needs.place.outputs.num }}\" | .startUrl += \"?app=${{ needs.place.outputs.num }}\"" twa-manifest.json > t.json && mv t.json twa-manifest.json
+          yes | bubblewrap update --skipVersionUpgrade --manifest=./twa-manifest.json
+          bubblewrap build --skipPwaValidation --manifest=./twa-manifest.json
+      - name: Put it in the downloads
+        if: steps.key.outputs.ok == 'true'
+        working-directory: lamppost-app/android
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: cp app-release-signed.apk Lamppost.apk && gh release upload "$REL" Lamppost.apk -R "$DL" --clobber

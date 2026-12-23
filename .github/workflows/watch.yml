@@ -1,0 +1,32 @@
+name: Watch for changes
+# Looks whether the code of an app has changed since its last build, and starts the builds that are needed.
+# The timer is off until the trial builds have passed. What was built last is kept in the folder "built".
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: Start the builds (otherwise it only says what it would do)
+        type: boolean
+        default: false
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: watch
+jobs:
+  look:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GO: ${{ github.event_name == 'schedule' || inputs.start }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: Isleadur/lantern-journal
+          ref: main
+          token: ${{ secrets.CODE_KEY }}
+          persist-credentials: false
+          path: code
+      - run: ./watch.sh

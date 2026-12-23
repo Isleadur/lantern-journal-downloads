@@ -1,0 +1,145 @@
+name: Build Lantern Study
+# Builds the installers here, because builds are free in a public project. The code itself stays in a private one and is only read.
+# Started by hand, or by watch.yml when the code has changed. Without "publish" the files go in a hidden (draft) release, as a trial.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Let people download the result
+        type: boolean
+        default: false
+permissions:
+  contents: write
+# One at a time. A running build finishes, so no installer is left half replaced.
+concurrency:
+  group: build-study
+  cancel-in-progress: false
+env:
+  DL: ${{ github.repository }}
+  REL: ${{ inputs.publish && 'study' || 'trial-study' }}
+jobs:
+  place:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      num: ${{ steps.n.outputs.num }}
+    steps:
+      - name: Look for the code key
+        env:
+          KEY: ${{ secrets.CODE_KEY }}
+        run: if [ -z "$KEY" ]; then echo "The secret CODE_KEY is missing"; exit 1; fi
+      # The builds used to run elsewhere, with their own count. Apps only update to a higher number, so this count starts at 1000.
+      - id: n
+        run: echo "num=$((1000+GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release view "$REL" -R "$DL" >/dev/null 2>&1 || gh release create "$REL" -R "$DL" ${{ inputs.publish && '--latest=false' || '--draft' }} --title "Lantern Study" --notes "Installers for Lantern Study. Get them from https://lantern-apps.pages.dev/launcher/"
+  desktop:
+    needs: place
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: study-app
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Isleadur/lantern-journal
+          ref: main
+          token: ${{ secrets.CODE_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm install --no-audit --no-fund
+      - run: npx electron-builder --publish never --config builder.json --config.extraMetadata.version=1.0.${{ needs.place.outputs.num }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Try it on Windows (install the public one, write, update over it, look for the writing, remove)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          # first the installer people have now, then the new one over it: nothing written may go
+          Invoke-WebRequest "https://github.com/$env:DL/releases/download/study/Lantern-Study-Setup.exe" -OutFile before.exe
+          Start-Process ./before.exe -ArgumentList '/S' -Wait
+          $e=Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Filter 'Lantern Study.exe'|Select-Object -First 1
+          if(!$e){Write-Host 'FAIL not installed';exit 1}
+          Write-Host "PASS installed $($e.VersionInfo.FileVersion)"
+          Start-Process $e.FullName -ArgumentList '--remote-debugging-port=9222';Start-Sleep 15
+          node test.js 9222 write;if($LASTEXITCODE){exit 1}
+          taskkill /im 'Lantern Study.exe'|Out-Null
+          for($i=0;$i -lt 15 -and (Get-Process 'Lantern Study' -ErrorAction SilentlyContinue);$i++){Start-Sleep 1}
+          if(Get-Process 'Lantern Study' -ErrorAction SilentlyContinue){Write-Host 'FAIL did not close';exit 1};Write-Host 'PASS saved and closed'
+          Start-Process dist/Lantern-Study-Setup.exe -ArgumentList '/S' -Wait
+          if(!(Test-Path $e.FullName)){Write-Host 'FAIL gone after installing over it';exit 1}
+          Write-Host "PASS installed over it: $((Get-Item $e.FullName).VersionInfo.FileVersion)"
+          Start-Process $e.FullName -ArgumentList '--remote-debugging-port=9222';Start-Sleep 12
+          node test.js 9222 read;if($LASTEXITCODE){exit 1}
+          taskkill /f /im 'Lantern Study.exe'|Out-Null;Start-Sleep 2
+          $u=Get-ChildItem $e.DirectoryName -Filter 'Uninstall*.exe'|Select-Object -First 1
+          Start-Process $u.FullName -ArgumentList '/S' -Wait;Start-Sleep 12
+          if(Test-Path $e.FullName){Write-Host 'FAIL still there after removing';exit 1};Write-Host 'PASS removed'
+      - name: Put it in the downloads
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$RUNNER_OS" in
+            Windows) F="dist/Lantern-Study-Setup.exe dist/Lantern-Study.yml";;
+            macOS) F="dist/Lantern-Study.dmg";;
+            *) F="dist/Lantern-Study.AppImage";;
+          esac
+          ls -la $F && gh release upload "$REL" $F -R "$DL" --clobber
+  android:
+    needs: place
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Isleadur/lantern-journal
+          ref: main
+          token: ${{ secrets.CODE_KEY }}
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm install -g @bubblewrap/cli@1 --no-audit --no-fund
+      - name: Point Bubblewrap at the runner's Java and Android SDK
+        run: |
+          if [ ! -e "$ANDROID_HOME/tools" ]; then sudo ln -sfn "$ANDROID_HOME/cmdline-tools/latest" "$ANDROID_HOME/tools"; fi
+          mkdir -p ~/.bubblewrap
+          echo "{\"jdkPath\":\"$JAVA_HOME\",\"androidSdkPath\":\"$ANDROID_HOME\"}" > ~/.bubblewrap/config.json
+      - name: Check for the signing key
+        id: key
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: if [ -n "$KS" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "No signing key here yet, so the last Android app stays." >> "$GITHUB_STEP_SUMMARY"; fi
+      - name: Build Android app
+        if: steps.key.outputs.ok == 'true'
+        working-directory: study-app/android
+        env:
+          KS: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          RAW_PW: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          printf '%s' "$KS" | LC_ALL=C tr -cd 'A-Za-z0-9+/=' | base64 -d > lantern.keystore
+          export BUBBLEWRAP_KEYSTORE_PASSWORD="$(printf '%s' "$RAW_PW" | LC_ALL=C tr -cd 'A-Za-z0-9_-')"
+          export BUBBLEWRAP_KEY_PASSWORD="$BUBBLEWRAP_KEYSTORE_PASSWORD"
+          # The icons come from the live site: wait until it shows the ones of this version.
+          for u in $(jq -r '.iconUrl,.maskableIconUrl' twa-manifest.json); do ok=; for i in $(seq 30); do curl -fsSL "$u?b=${{ github.run_id }}-$i" -o live.png && cmp -s live.png "$GITHUB_WORKSPACE/icons/$(basename "$u")" && ok=1 && break; sleep 20; done; rm -f live.png; [ -n "$ok" ] || { echo "The live site does not have the new icon yet: $u"; exit 1; }; done
+          jq ".appVersionCode=${{ needs.place.outputs.num }} | .appVersionName=\"1.0.${{ needs.place.outputs.num }}\" | .startUrl += \"?app=${{ needs.place.outputs.num }}\"" twa-manifest.json > t.json && mv t.json twa-manifest.json
+          yes | bubblewrap update --skipVersionUpgrade --manifest=./twa-manifest.json
+          bubblewrap build --skipPwaValidation --manifest=./twa-manifest.json
+      - name: Put it in the downloads
+        if: steps.key.outputs.ok == 'true'
+        working-directory: study-app/android
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: cp app-release-signed.apk Lantern-Study.apk && gh release upload "$REL" Lantern-Study.apk -R "$DL" --clobber
