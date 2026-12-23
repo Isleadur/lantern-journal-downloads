@@ -23,11 +23,18 @@ jobs:
           ref: claude/project-thread-3b3ld5
           token: ${{ secrets.CODE_KEY }}
           persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/lamppost-native/target
+          key: native-lamppost-${{ github.run_number }}
+          restore-keys: native-lamppost-
       - name: Build
         run: |
           New-Item -ItemType Directory -Force out|Out-Null
           cargo build --release *> out/build.txt; if($LASTEXITCODE){Write-Host 'FAIL build';exit 1}
-          cargo test --release *> out/test.txt; $t=$LASTEXITCODE; Select-String 'test result' out/test.txt|ForEach-Object{Write-Host $_.Line}; if($t){exit 1}
+          cargo test *> out/test.txt; $t=$LASTEXITCODE; Select-String 'test result' out/test.txt|ForEach-Object{Write-Host $_.Line}; if($t){exit 1}
           Copy-Item target/release/Lamppost.exe 'out/Lamppost-Rust-Trial.exe'
       - name: Try it
         run: ./try.ps1 -Exe target/release/Lamppost.exe
