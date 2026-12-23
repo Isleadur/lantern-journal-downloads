@@ -8,6 +8,10 @@ on:
         description: Let people download the result
         type: boolean
         default: false
+      quick:
+        description: Skip the tests. Only when the owner asks for it, it saves about 15 minutes
+        type: boolean
+        default: false
 permissions:
   contents: write
 # One at a time. A running build finishes, so the installer is never half replaced.
@@ -46,12 +50,13 @@ jobs:
       - name: Build
         run: |
           New-Item -ItemType Directory -Force out|Out-Null; Copy-Item ../../launcher/notes.json assets/notes.json
-          cargo test --locked *> out/test.txt; $t=$LASTEXITCODE; Select-String 'test result' out/test.txt|ForEach-Object{Write-Host $_.Line}; if($t){exit 1}
+          if('${{ inputs.quick }}' -ne 'true'){cargo test --locked *> out/test.txt; $t=$LASTEXITCODE; Select-String 'test result' out/test.txt|ForEach-Object{Write-Host $_.Line}; if($t){exit 1}}
           choco install nsis -y --no-progress *> out/nsis.txt; $nsis="${env:ProgramFiles(x86)}\NSIS\makensis.exe"
           function Make($version,$to){$env:LAMPPOST_BUILD=$version; cargo build --release --locked *> "out/build.txt"; if($LASTEXITCODE){Write-Host 'FAIL build';exit 1}
             & $nsis -V2 "-DVERSION=$version" "-DEXE=$pwd\target\release\Lamppost.exe" "-DOUT=$pwd\out\$to" setup/lamppost.nsi *> out/setup.txt; if($LASTEXITCODE){Write-Host 'FAIL installer';exit 1}}
-          Make '1.0.1' 'Lamppost-1.exe'; Make '1.0.2' 'Lamppost-2.exe'; Make "1.0.$(5000+$env:NUM)" 'Lamppost-Setup.exe'
+          if('${{ inputs.quick }}' -ne 'true'){Make '1.0.1' 'Lamppost-1.exe'; Make '1.0.2' 'Lamppost-2.exe'}; Make "1.0.$(5000+$env:NUM)" 'Lamppost-Setup.exe'
       - name: Take the place of the one before, and update
+        if: ${{ !inputs.quick }}
         run: ./setup/takeover.ps1
       # The last Electron installer is the way back, and the test above starts from it. Kept once.
       - name: Keep the one before
