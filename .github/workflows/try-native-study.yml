@@ -1,6 +1,6 @@
 name: Try the native Study
 # A trial, not a download: builds rust/study-native, tries it on a clean Windows computer and keeps the result in a hidden (draft) release.
-# Try 3: a file handed over at the first start of all.
+# Try 4: everything in the README of rust/study-native, Writing partner too.
 on:
   push:
     branches: [claude/project-thread-oxobfn]
