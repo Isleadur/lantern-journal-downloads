@@ -1,0 +1,72 @@
+name: Build Study for Windows
+# Lantern Study in Rust (rust/study-native in the code). Started by hand, or by watch.yml when the code has changed.
+# Without "publish" the result goes in a hidden (draft) release, as a trial. The log is public: print no code.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Let people download the result
+        type: boolean
+        default: false
+permissions:
+  contents: write
+# One at a time. A running build finishes, so the installer is never half replaced.
+concurrency:
+  group: build-study-windows
+  cancel-in-progress: false
+jobs:
+  windows:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      # higher than every Electron build (1.0.1000 and on), or installed ones would not see it as new
+      NUM: ${{ github.run_number }}
+      GH_TOKEN: ${{ github.token }}
+      DL: ${{ github.repository }}
+      REL: ${{ inputs.publish && 'study' || 'trial-study' }}
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: rust/study-native
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Isleadur/lantern-journal
+          ref: main
+          token: ${{ secrets.CODE_KEY }}
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/study-native/target
+          key: study-windows-${{ github.run_number }}
+          restore-keys: study-windows-
+      - name: Build
+        run: |
+          New-Item -ItemType Directory -Force out|Out-Null; python scripts/news.py; if($LASTEXITCODE){exit 1}
+          cargo test --release --locked --lib --bins *> out/test.txt; $t=$LASTEXITCODE; Select-String 'test result' out/test.txt|ForEach-Object{Write-Host $_.Line}; if($t){exit 1}
+          choco install nsis -y --no-progress *> out/nsis.txt; $nsis="${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          function Make($version,$to){$env:STUDY_BUILD=$version; cargo build --release --locked *> "out/build.txt"; if($LASTEXITCODE){Write-Host 'FAIL build';exit 1}
+            & $nsis -V2 "-DVERSION=$version" "-DEXE=$pwd\target\release\LanternStudy.exe" "-DOUT=$pwd\out\$to" setup/study.nsi *> out/setup.txt; if($LASTEXITCODE){Write-Host 'FAIL installer';exit 1}}
+          Make '1.0.1' 'Study-1.exe'; Make '1.0.2' 'Study-2.exe'; Make "1.0.$(5000+$env:NUM)" 'Lantern-Study-Setup.exe'
+      - name: Take the place of the one before, and update
+        run: ./setup/takeover.ps1
+      # The last Electron installer is the way back, and the test above starts from it. Kept once.
+      - name: Keep the one before
+        if: inputs.publish
+        run: |
+          gh release view study-electron -R $env:DL *>$null
+          if($LASTEXITCODE){
+            New-Item -ItemType Directory -Force was|Out-Null; gh release download study -R $env:DL -D was -p Lantern-Study-Setup.exe -p Lantern-Study.yml; if($LASTEXITCODE){exit 1}
+            if(!(Select-String -Quiet '^version: 1\.0\.(\d{1,2}|1\d{3})\s*$' was/Lantern-Study.yml)){Write-Host 'FAIL that is not the Electron one';exit 1}
+            gh release create study-electron was/Lantern-Study-Setup.exe was/Lantern-Study.yml -R $env:DL --prerelease --latest=false --title 'Lantern Study for Windows, before Rust' --notes 'The last Windows installer made with Electron, kept as the way back.'; if($LASTEXITCODE){exit 1}}
+          $global:LASTEXITCODE=0
+      - name: Put it in the downloads
+        run: |
+          $v="1.0.$(5000+$env:NUM)"; $f=Get-Item out/Lantern-Study-Setup.exe
+          $s=[Convert]::ToBase64String([Security.Cryptography.SHA512]::Create().ComputeHash([IO.File]::ReadAllBytes($f.FullName)))
+          "version: $v`nfiles:`n  - url: Lantern-Study-Setup.exe`n    sha512: $s`n    size: $($f.Length)`npath: Lantern-Study-Setup.exe`nsha512: $s`nreleaseDate: '$((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ'))'`n"|Set-Content -NoNewline out/Lantern-Study.yml
+          gh release view $env:REL -R $env:DL *>$null; if($LASTEXITCODE){gh release create $env:REL -R $env:DL --draft --title 'Lantern Study' --notes 'A trial.'|Out-Null}
+          foreach($n in 'Lantern-Study-Setup.exe','Lantern-Study.yml'){gh release upload $env:REL "out/$n" -R $env:DL --clobber; if($LASTEXITCODE){exit 1}}

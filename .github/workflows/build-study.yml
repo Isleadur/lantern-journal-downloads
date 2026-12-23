@@ -39,7 +39,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: [macos-latest, ubuntu-latest] # Windows has its own: build-study-windows.yml
     runs-on: ${{ matrix.os }}
     defaults:
       run:
