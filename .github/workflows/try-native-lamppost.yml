@@ -3,6 +3,7 @@ name: Try the native Lamppost
 on:
   push:
     branches: [claude/project-thread-3b3ld5]
+    paths: ['.github/workflows/try-native-lamppost.yml']
 permissions:
   contents: write
 concurrency:

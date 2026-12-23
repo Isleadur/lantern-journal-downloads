@@ -1,0 +1,50 @@
+name: Try pasting in the native Lamppost
+on:
+  push:
+    branches: [claude/project-thread-3b3ld5]
+    paths: ['.github/workflows/try-paste.yml']
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DL: ${{ github.repository }}
+        run: |
+          gh release download trial-native-lamppost -R $env:DL -p Lamppost-Rust-Trial.exe
+          $ErrorActionPreference='Continue'
+          New-Item -ItemType Directory -Force out|Out-Null;Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          Add-Type @'
+          using System;using System.Runtime.InteropServices;
+          public static class W{public struct R{public int L,T,Rt,B;}
+          [DllImport("user32.dll")]public static extern bool GetWindowRect(IntPtr h,out R r);
+          [DllImport("user32.dll")]public static extern bool SetCursorPos(int x,int y);
+          [DllImport("user32.dll")]public static extern void mouse_event(uint f,uint x,uint y,int d,UIntPtr e);
+          [DllImport("user32.dll")]public static extern bool IsWindowVisible(IntPtr h);
+          [DllImport("user32.dll")]public static extern IntPtr FindWindow(string c,string t);
+          [DllImport("user32.dll")]public static extern bool SetProcessDPIAware();
+          [DllImport("user32.dll")]public static extern bool SystemParametersInfoW(uint a,uint b,IntPtr c,uint d);}
+          '@
+          [W]::SetProcessDPIAware()|Out-Null
+          # this computer has 'less movement' on
+          [W]::SystemParametersInfoW(0x1043,0,[IntPtr]1,0)|Out-Null
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction SilentlyContinue;Start-Sleep 2
+          function Screen($n){$b=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds;$i=New-Object System.Drawing.Bitmap $b.Width,$b.Height;[System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location,[System.Drawing.Point]::Empty,$b.Size);$i.Save("$pwd/out/$n.png");$i.Dispose()}
+          function Win(){[W]::FindWindow([NullString]::Value,'Lamppost')}
+          function Click($x,$y){$r=New-Object W+R;[W]::GetWindowRect((Win),[ref]$r)|Out-Null;[W]::SetCursorPos($r.L+$x,$r.T+$y)|Out-Null;Start-Sleep -Milliseconds 350;[W]::mouse_event(2,0,0,0,[UIntPtr]::Zero);Start-Sleep -Milliseconds 80;[W]::mouse_event(4,0,0,0,[UIntPtr]::Zero);Start-Sleep 1}
+          function Keys($k){[System.Windows.Forms.SendKeys]::SendWait($k);Start-Sleep -Milliseconds 700}
+          $env:LAMPPOST_FOLDER="$pwd/f";New-Item -ItemType Directory -Force f|Out-Null
+          $p=Start-Process ./Lamppost-Rust-Trial.exe -PassThru;Start-Sleep 10
+          Click 230 228;Click 1014 787;Click 660 283
+          foreach($wait in 0,100,1500){$ok=0;$cut=0;foreach($n in 1..12){
+           Set-Clipboard "w$wait-$n";Start-Sleep -Milliseconds $wait;Keys '^v';if($n -eq 12){Screen "paste-$wait"}
+           Set-Clipboard 'empty';Start-Sleep -Milliseconds 300;Keys '^a';Keys '^x';$g=Get-Clipboard -Raw;if($g -eq "w$wait-$n"){$ok++}else{Write-Host "wait $wait round ${n}: got '$g'"}}
+           Write-Host "WAIT $wait : $ok of 12"}
+          Stop-Process $p
+          gh release upload trial-native-lamppost (Get-ChildItem out -File).FullName -R $env:DL --clobber *>$null
+          exit 0
+
