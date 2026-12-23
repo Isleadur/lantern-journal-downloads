@@ -24,13 +24,15 @@ jobs:
           ref: claude/project-thread-3b3ld5
           token: ${{ secrets.CODE_KEY }}
           persist-credentials: false
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             rust/lamppost-native/target
-          key: native-lamppost-none
-          restore-keys: native-lamppost-
+          key: native-lamppost-installer-${{ github.run_number }}
+          restore-keys: |
+            native-lamppost-installer-
+            native-lamppost-
       - name: Build two versions
         run: |
           New-Item -ItemType Directory -Force out|Out-Null; Copy-Item ../../launcher/notes.json assets/notes.json
@@ -48,4 +50,4 @@ jobs:
           DL: ${{ github.repository }}
         run: |
           gh release view trial-native-installer -R $env:DL *>$null; if($LASTEXITCODE){gh release create trial-native-installer -R $env:DL --draft --title 'Native Lamppost, installer, trial' --notes 'Hidden. A trial.' | Out-Null}
-          gh release upload trial-native-installer (Get-ChildItem out -File).FullName -R $env:DL --clobber *>$null; Write-Host "kept: $LASTEXITCODE"
+          foreach($f in (Get-ChildItem out -File).FullName){gh release upload trial-native-installer $f -R $env:DL --clobber *>$null; if($LASTEXITCODE){Write-Host "not kept: $f"}}; exit 0
