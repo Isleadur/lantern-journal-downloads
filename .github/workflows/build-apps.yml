@@ -136,6 +136,8 @@ jobs:
           gh release upload "$TAG" out/* -R "$DL" --clobber
   release:
     needs: [place, desktop, android]
+    # GitHub sometimes has no Mac computer free. That must not hold back Windows and Android: the check below still wants every file.
+    if: ${{ !cancelled() && needs.place.result == 'success' }}
     runs-on: ubuntu-latest
     env:
       TAG: build-${{ needs.place.outputs.num }}
@@ -148,6 +150,15 @@ jobs:
           if ! echo "$have" | grep -qxF Lantern-Pro.apk; then
             mkdir -p last && gh release download -R "$DL" -p 'Lantern-*.apk' -D last --clobber && gh release upload "$TAG" last/*.apk -R "$DL" --clobber
           fi
+      - name: Keep the last Mac apps when a new one could not be made
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          have=$(gh release view "$TAG" -R "$DL" --json assets --jq '.assets[].name'); mkdir -p mac
+          for n in Lantern-Journal Lantern-Pro; do
+            echo "$have" | grep -qxF "$n.dmg" && continue
+            gh release download -R "$DL" -p "$n.dmg" -D mac --clobber && gh release upload "$TAG" "mac/$n.dmg" -R "$DL" --clobber && echo "$n: the last Mac app is kept" >> "$GITHUB_STEP_SUMMARY"
+          done
       - name: Look whether every file is there, then show it as the newest
         env:
           GH_TOKEN: ${{ github.token }}
