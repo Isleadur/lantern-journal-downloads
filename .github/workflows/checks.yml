@@ -1,0 +1,37 @@
+name: Check the apps
+# The checks of the code, run here because it is free. Started by scripts/release.py in the code after a publish, and every night.
+# This log is public: it only says PASS or FAIL. The full output of a failed run is in the hidden (draft) release "checks-log".
+on:
+  workflow_dispatch:
+    inputs:
+      all:
+        description: Also check the live site and run every test
+        type: boolean
+        default: false
+  schedule:
+    - cron: '23 3 * * *'
+permissions:
+  contents: write
+concurrency:
+  group: checks-${{ github.event_name }}
+  cancel-in-progress: true
+jobs:
+  check:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          repository: Isleadur/lantern-journal
+          ref: main
+          fetch-depth: 0
+          token: ${{ secrets.CODE_KEY }}
+          persist-credentials: false
+          path: code
+      - run: ./checks.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALL: ${{ github.event_name == 'schedule' || inputs.all }}
+          TZ: Europe/Brussels
