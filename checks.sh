@@ -27,6 +27,10 @@ fi
 if [ -f scripts/rust_migration_check.py ] && [ -d rust ]; then
   check rust "Rust crates pass static migration and hygiene checks" python3 scripts/rust_migration_check.py --workspace-root rust --skip-cargo --public-safe --report-file "$log/rust-report.json"
 fi
+rust_ws=; git diff --quiet "$from" HEAD -- rust/Cargo.toml rust/Cargo.lock rust/xtask rust/crates AGENTS.md GEMINI.md CLAUDE.md || rust_ws=1
+if [ -f rust/Cargo.toml ] && command -v cargo >/dev/null 2>&1 && { [ -n "$rust_ws" ] || [ "${ALL:-}" = true ]; }; then
+  check xtask "Shared Rust workspace passes fmt, clippy, tests, and index checks" bash -c 'cd rust && cargo -q xtask check --public-safe'
+fi
 
 study=; git diff --quiet "$from" HEAD -- study tests/browser/study.py || study=1
 recent=
