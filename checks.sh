@@ -21,6 +21,12 @@ check build "Journal and Pro belong together" belong
 check start "Journal and Pro start properly" starts
 check rules "Every app follows the shared rules" python3 tests/rules_check.py "$from"
 check site "The website and Lamppost's page are complete" python3 tests/site_check.py
+if [ -f .agents/memory/scripts/check_memory_budget.py ]; then
+  check memory "Agent rules, docs, and memory stay unified and within budget" python3 .agents/memory/scripts/check_memory_budget.py --root . --public-safe --report-file "$log/memory-report.json"
+fi
+if [ -f scripts/rust_migration_check.py ] && [ -d rust ]; then
+  check rust "Rust crates pass static migration and hygiene checks" python3 scripts/rust_migration_check.py --workspace-root rust --skip-cargo --public-safe --report-file "$log/rust-report.json"
+fi
 
 study=; git diff --quiet "$from" HEAD -- study tests/browser/study.py || study=1
 recent=
@@ -38,7 +44,7 @@ case "$recent" in
 esac
 cd "$here"
 if [ -n "$bad" ]; then
-  (cd "$log" && zip -q "$here/checks-log.zip" ./*.txt)
+  (cd "$log" && zip -q "$here/checks-log.zip" ./*)
   gh release view checks-log >/dev/null 2>&1 || gh release create checks-log --draft --title "Output of the last failed check" --notes "Only for the owner. Keep this a draft." >/dev/null
   gh release upload checks-log checks-log.zip --clobber && echo "The full output is in the draft release checks-log."
   exit 1
