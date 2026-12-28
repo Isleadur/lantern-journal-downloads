@@ -15,6 +15,7 @@ Get installers from https://lantern-apps.pages.dev/about/
 | `.github/workflows/build-lamppost-windows.yml` | Builds native Rust Lamppost for Windows (`1.0.5000+`, rollback release `lamppost-electron`). |
 | `.github/workflows/build-study.yml` | Builds Lantern Study for macOS, Linux, and Android. |
 | `.github/workflows/build-study-windows.yml` | Builds native Rust Lantern Study for Windows (`1.0.5000+`, rollback release `study-electron`). |
+| `.github/workflows/build-workshop-windows.yml` | Builds Lantern Workshop for Windows (`1.0.100+`), after installing, updating and removing it on a clean computer. |
 
 ## Public Log Policy
 

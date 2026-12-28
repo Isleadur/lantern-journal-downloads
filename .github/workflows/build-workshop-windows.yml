@@ -1,0 +1,62 @@
+name: Build Workshop for Windows
+# Lantern Workshop (rust/workshop-native in the code). Started by hand, or by watch.yml when the code has changed.
+# Without "publish" the result goes in a hidden (draft) release, as a trial. The log is public: print no code.
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Let people download the result
+        type: boolean
+        default: false
+permissions:
+  contents: write
+# One at a time. A running build finishes, so the installer is never half replaced.
+concurrency:
+  group: build-workshop-windows
+  cancel-in-progress: false
+jobs:
+  windows:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      NUM: ${{ github.run_number }}
+      GH_TOKEN: ${{ github.token }}
+      DL: ${{ github.repository }}
+      REL: ${{ inputs.publish && 'workshop' || 'trial-workshop' }}
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: rust/workshop-native
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: Isleadur/lantern-journal
+          ref: main
+          token: ${{ secrets.CODE_KEY }}
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/workshop-native/target
+          key: workshop-windows-${{ github.run_number }}
+          restore-keys: workshop-windows-
+      - name: Build
+        run: |
+          New-Item -ItemType Directory -Force out|Out-Null
+          cargo test --release --locked *> out/test.txt; $t=$LASTEXITCODE; Select-String 'test result' out/test.txt|ForEach-Object{Write-Host $_.Line}; if($t){Select-String '^error|FAILED' out/test.txt|Select-Object -First 5|ForEach-Object{Write-Host $_.Line}; exit 1}
+          choco install nsis -y --no-progress *> out/nsis.txt; $nsis="${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          function Make($version,$to){$env:WORKSHOP_BUILD=$version; cargo build --release --locked --bin LanternWorkshop *> "out/build.txt"; if($LASTEXITCODE){Write-Host 'FAIL build';exit 1}
+            & $nsis -V2 "-DVERSION=$version" "-DEXE=$pwd\target\release\LanternWorkshop.exe" "-DOUT=$pwd\out\$to" setup/workshop.nsi *> out/setup.txt; if($LASTEXITCODE){Write-Host 'FAIL installer';exit 1}}
+          Make '1.0.1' 'Workshop-1.exe'; Make '1.0.2' 'Workshop-2.exe'; Make "1.0.$(100+$env:NUM)" 'Lantern-Workshop-Setup.exe'
+      - name: Install, open, update and remove
+        run: ./setup/try.ps1
+      - name: Put it in the downloads
+        run: |
+          $v="1.0.$(100+$env:NUM)"; $f=Get-Item out/Lantern-Workshop-Setup.exe
+          $s=[Convert]::ToBase64String([Security.Cryptography.SHA512]::Create().ComputeHash([IO.File]::ReadAllBytes($f.FullName)))
+          "version: $v`nfiles:`n  - url: Lantern-Workshop-Setup.exe`n    sha512: $s`n    size: $($f.Length)`npath: Lantern-Workshop-Setup.exe`nsha512: $s`nreleaseDate: '$((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ'))'`n"|Set-Content -NoNewline out/Lantern-Workshop.yml
+          gh release view $env:REL -R $env:DL *>$null; if($LASTEXITCODE){gh release create $env:REL -R $env:DL $(if($env:REL -like 'trial*'){'--draft'}else{'--latest=false'}) --title 'Lantern Workshop' --notes 'Lantern Workshop for Windows. Get it from https://lantern-apps.pages.dev/about/#workshop'|Out-Null}
+          if($env:REL -like 'trial*' -and (Test-Path out/screen.png)){gh release upload $env:REL out/screen.png -R $env:DL --clobber}
+          foreach($n in 'Lantern-Workshop-Setup.exe','Lantern-Workshop.yml'){gh release upload $env:REL "out/$n" -R $env:DL --clobber; if($LASTEXITCODE){exit 1}}
