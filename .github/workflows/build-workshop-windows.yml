@@ -56,7 +56,7 @@ jobs:
         run: |
           $v="1.0.$(100+$env:NUM)"; $f=Get-Item out/Lantern-Workshop-Setup.exe
           $s=[Convert]::ToBase64String([Security.Cryptography.SHA512]::Create().ComputeHash([IO.File]::ReadAllBytes($f.FullName)))
-          "version: $v`nfiles:`n  - url: Lantern-Workshop-Setup.exe`n    sha512: $s`n    size: $($f.Length)`npath: Lantern-Workshop-Setup.exe`nsha512: $s`nreleaseDate: '$((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ'))'`n"|Set-Content -NoNewline out/Lantern-Workshop.yml
+          [IO.File]::WriteAllText((Join-Path $pwd 'out/Lantern-Workshop.yml'), "version: $v`nfiles:`n  - url: Lantern-Workshop-Setup.exe`n    sha512: $s`n    size: $($f.Length)`npath: Lantern-Workshop-Setup.exe`nsha512: $s`nreleaseDate: '$((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ'))'`n", [Text.UTF8Encoding]::new($false))
           gh release view $env:REL -R $env:DL *>$null; if($LASTEXITCODE){gh release create $env:REL -R $env:DL $(if($env:REL -like 'trial*'){'--draft'}else{'--latest=false'}) --title 'Lantern Workshop' --notes 'Lantern Workshop for Windows. Get it from https://lantern-apps.pages.dev/about/#workshop'|Out-Null}
           if($env:REL -like 'trial*' -and (Test-Path out/screen.png)){gh release upload $env:REL out/screen.png -R $env:DL --clobber}
           foreach($n in 'Lantern-Workshop-Setup.exe','Lantern-Workshop.yml'){gh release upload $env:REL "out/$n" -R $env:DL --clobber; if($LASTEXITCODE){exit 1}}

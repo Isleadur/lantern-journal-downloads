@@ -91,7 +91,7 @@ jobs:
           case "$RUNNER_OS" in
             Windows) F="dist/Lantern-Study-Setup.exe dist/Lantern-Study.yml";;
             macOS) F="dist/Lantern-Study.dmg";;
-            *) F="dist/Lantern-Study.AppImage";;
+            *) if [ -f dist/Lantern-Study-linux.yml ]; then Y=dist/Lantern-Study-linux.yml; elif [ -f dist/latest-linux.yml ]; then cp dist/latest-linux.yml dist/Lantern-Study-linux.yml; Y=dist/Lantern-Study-linux.yml; else ls -la dist; echo "FAIL missing Linux update feed"; exit 1; fi; F="dist/Lantern-Study.AppImage $Y";;
           esac
           ls -la $F && gh release upload "$REL" $F -R "$DL" --clobber
   android:

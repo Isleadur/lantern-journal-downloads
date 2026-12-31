@@ -101,7 +101,7 @@ jobs:
           case "$RUNNER_OS" in
             Windows) F="dist/Lamppost-Setup.exe dist/Lamppost.yml";;
             macOS) F="dist/Lamppost.dmg";;
-            *) F="dist/Lamppost.AppImage";;
+            *) if [ -f dist/Lamppost-linux.yml ]; then Y=dist/Lamppost-linux.yml; elif [ -f dist/latest-linux.yml ]; then cp dist/latest-linux.yml dist/Lamppost-linux.yml; Y=dist/Lamppost-linux.yml; else ls -la dist; echo "FAIL missing Linux update feed"; exit 1; fi; F="dist/Lamppost.AppImage $Y";;
           esac
           ls -la $F && gh release upload "$REL" $F -R "$DL" --clobber
   android:

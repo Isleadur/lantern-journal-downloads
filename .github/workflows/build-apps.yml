@@ -71,7 +71,7 @@ jobs:
           case "$RUNNER_OS" in
             Windows) cp dist/*.exe "out/$N-Setup.exe"; cp "dist/$N.yml" out/; for f in dist/*.appx; do if [ -f "$f" ]; then cp "$f" "out/$N-Store.appx"; fi; done;;
             macOS) cp dist/*.dmg "out/$N.dmg";;
-            *) cp dist/*.AppImage "out/$N.AppImage";;
+            *) cp dist/*.AppImage "out/$N.AppImage"; if [ -f "dist/$N-linux.yml" ]; then cp "dist/$N-linux.yml" "out/$N-linux.yml"; elif [ -f dist/latest-linux.yml ]; then cp dist/latest-linux.yml "out/$N-linux.yml"; else ls -la dist; echo "FAIL missing Linux update feed"; exit 1; fi;;
           esac
           ls -la out && gh release upload "$TAG" out/* -R "$DL" --clobber
   android:
@@ -164,7 +164,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           have=$(gh release view "$TAG" -R "$DL" --json assets --jq '.assets[]|select(.size>200)|.name'); echo "$have"
-          for n in Lantern-Journal Lantern-Pro; do for e in -Setup.exe .yml .dmg .AppImage .apk; do echo "$have" | grep -qxF "$n$e" || { echo "FAIL missing $n$e"; exit 1; }; done; done
+          for n in Lantern-Journal Lantern-Pro; do for e in -Setup.exe .yml .dmg .AppImage -linux.yml .apk; do echo "$have" | grep -qxF "$n$e" || { echo "FAIL missing $n$e"; exit 1; }; done; done
           cat > notes.md <<'NOTES'
           Installers for Lantern Journal and Lantern Pro. The apps open https://lantern-apps.pages.dev in their own window, so they update themselves and work offline after the first launch.
           - Windows: Lantern-Journal-Setup.exe (first time: More info, then Run anyway)

@@ -7,7 +7,12 @@ mark(){ (cd "$CODE" && git ls-tree -r HEAD -- "$@" | grep -v 'apps/README.md$' |
 # GitHub stops a job that waited 15 minutes for a free Mac. Then the newest build of an app is finished here, at most five times.
 finish(){
   local id end try; read -r id end try < <(gh run list -w "build-$1.yml" -L 1 --json databaseId,conclusion,attempt --jq '.[0]|"\(.databaseId) \(.conclusion) \(.attempt)"') || return 0
-  case "$end" in cancelled|failure) ;; *) return 0;; esac
+  case "$1:$end" in
+    *-windows:failure) ;;
+    *-windows:*) return 0;;
+    *:cancelled|*:failure) ;;
+    *) return 0;;
+  esac
   if [ "$try" -gt 5 ]; then echo "$1: build $id did not succeed in $try tries"; failed=1; return 0; fi
   if [ "${GO:-}" = true ]; then gh run rerun "$id" --failed; echo "$1: build $id tried again"; else echo "$1: build $id would be tried again"; fi
 }
