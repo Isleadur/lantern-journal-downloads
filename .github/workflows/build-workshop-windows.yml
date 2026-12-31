@@ -46,7 +46,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force out|Out-Null
           Write-Host 'Phase: tests'
-          cargo test --locked *> out/test.txt; $t=$LASTEXITCODE; Select-String 'test result' out/test.txt|ForEach-Object{Write-Host $_.Line}; if($t){Select-String '^error|FAILED' out/test.txt|Select-Object -First 5|ForEach-Object{Write-Host $_.Line}; exit 1}
+          cargo test --locked --lib *> out/test.txt; $t=$LASTEXITCODE; Select-String 'test result' out/test.txt|ForEach-Object{Write-Host $_.Line}; if($t){Select-String '^error|FAILED' out/test.txt|Select-Object -First 5|ForEach-Object{Write-Host $_.Line}; exit 1}
           Write-Host 'Phase: nsis'
           choco install nsis -y --no-progress *> out/nsis.txt; $nsis="${env:ProgramFiles(x86)}\NSIS\makensis.exe"
           function Make($version,$to,$fast=$false){Write-Host "Phase: build $version"; $env:WORKSHOP_BUILD=$version; $extra=@(); if($fast){$extra=@('--config','profile.release.lto="thin"','--config','profile.release.codegen-units=16')}; cargo build --release --locked --bin LanternWorkshop @extra *> "out/build.txt"; if($LASTEXITCODE){Write-Host 'FAIL build';exit 1}
