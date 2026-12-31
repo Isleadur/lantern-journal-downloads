@@ -52,9 +52,9 @@ jobs:
           New-Item -ItemType Directory -Force out|Out-Null; Copy-Item ../../launcher/notes.json assets/notes.json
           if('${{ inputs.quick }}' -ne 'true'){cargo test --locked *> out/test.txt; $t=$LASTEXITCODE; Select-String 'test result' out/test.txt|ForEach-Object{Write-Host $_.Line}; if($t){exit 1}}
           choco install nsis -y --no-progress *> out/nsis.txt; $nsis="${env:ProgramFiles(x86)}\NSIS\makensis.exe"
-          function Make($version,$to){$env:LAMPPOST_BUILD=$version; cargo build --release --locked *> "out/build.txt"; if($LASTEXITCODE){Write-Host 'FAIL build';exit 1}
+          function Make($version,$to,$fast=$false){$env:LAMPPOST_BUILD=$version; $extra=@(); if($fast){$extra=@('--config','profile.release.lto="thin"','--config','profile.release.codegen-units=16')}; cargo build --release --locked @extra *> "out/build.txt"; if($LASTEXITCODE){Write-Host 'FAIL build';exit 1}
             & $nsis -V2 "-DVERSION=$version" "-DEXE=$pwd\target\release\Lamppost.exe" "-DOUT=$pwd\out\$to" setup/lamppost.nsi *> out/setup.txt; if($LASTEXITCODE){Write-Host 'FAIL installer';exit 1}}
-          if('${{ inputs.quick }}' -ne 'true'){Make '1.0.1' 'Lamppost-1.exe'; Make '1.0.2' 'Lamppost-2.exe'}; Make "1.0.$(5000+$env:NUM)" 'Lamppost-Setup.exe'
+          if('${{ inputs.quick }}' -ne 'true'){Make '1.0.1' 'Lamppost-1.exe' $true; Make '1.0.2' 'Lamppost-2.exe' $true}; Make "1.0.$(5000+$env:NUM)" 'Lamppost-Setup.exe' $false
       - name: Take the place of the one before, and update
         if: ${{ !inputs.quick }}
         run: ./setup/takeover.ps1
@@ -72,6 +72,6 @@ jobs:
         run: |
           $v="1.0.$(5000+$env:NUM)"; $f=Get-Item out/Lamppost-Setup.exe
           $s=[Convert]::ToBase64String([Security.Cryptography.SHA512]::Create().ComputeHash([IO.File]::ReadAllBytes($f.FullName)))
-          "version: $v`nfiles:`n  - url: Lamppost-Setup.exe`n    sha512: $s`n    size: $($f.Length)`npath: Lamppost-Setup.exe`nsha512: $s`nreleaseDate: '$((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ'))'`n"|Set-Content -NoNewline out/Lamppost.yml
+          [IO.File]::WriteAllText((Join-Path $pwd 'out/Lamppost.yml'), "version: $v`nfiles:`n  - url: Lamppost-Setup.exe`n    sha512: $s`n    size: $($f.Length)`npath: Lamppost-Setup.exe`nsha512: $s`nreleaseDate: '$((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ'))'`n", [Text.UTF8Encoding]::new($false))
           gh release view $env:REL -R $env:DL *>$null; if($LASTEXITCODE){gh release create $env:REL -R $env:DL --draft --title Lamppost --notes 'A trial.'|Out-Null}
           foreach($n in 'Lamppost-Setup.exe','Lamppost.yml'){gh release upload $env:REL "out/$n" -R $env:DL --clobber; if($LASTEXITCODE){exit 1}}

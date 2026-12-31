@@ -46,11 +46,11 @@ jobs:
       - name: Build
         run: |
           New-Item -ItemType Directory -Force out|Out-Null; python scripts/news.py; if($LASTEXITCODE){exit 1}
-          cargo test --release --locked --lib --bins *> out/test.txt; $t=$LASTEXITCODE; Select-String 'test result' out/test.txt|ForEach-Object{Write-Host $_.Line}; if($t){exit 1}
+          cargo test --locked --lib --bins *> out/test.txt; $t=$LASTEXITCODE; Select-String 'test result' out/test.txt|ForEach-Object{Write-Host $_.Line}; if($t){exit 1}
           choco install nsis -y --no-progress *> out/nsis.txt; $nsis="${env:ProgramFiles(x86)}\NSIS\makensis.exe"
-          function Make($version,$to){$env:STUDY_BUILD=$version; cargo build --release --locked *> "out/build.txt"; if($LASTEXITCODE){Write-Host 'FAIL build';exit 1}
+          function Make($version,$to,$fast=$false){$env:STUDY_BUILD=$version; $extra=@(); if($fast){$extra=@('--config','profile.release.lto="thin"','--config','profile.release.codegen-units=16')}; cargo build --release --locked @extra *> "out/build.txt"; if($LASTEXITCODE){Write-Host 'FAIL build';exit 1}
             & $nsis -V2 "-DVERSION=$version" "-DEXE=$pwd\target\release\LanternStudy.exe" "-DOUT=$pwd\out\$to" setup/study.nsi *> out/setup.txt; if($LASTEXITCODE){Write-Host 'FAIL installer';exit 1}}
-          Make '1.0.1' 'Study-1.exe'; Make '1.0.2' 'Study-2.exe'; Make "1.0.$(5000+$env:NUM)" 'Lantern-Study-Setup.exe'
+          Make '1.0.1' 'Study-1.exe' $true; Make '1.0.2' 'Study-2.exe' $true; Make "1.0.$(5000+$env:NUM)" 'Lantern-Study-Setup.exe' $false
       - name: Take the place of the one before, and update
         run: ./setup/takeover.ps1
       # The last Electron installer is the way back, and the test above starts from it. Kept once.
@@ -67,6 +67,6 @@ jobs:
         run: |
           $v="1.0.$(5000+$env:NUM)"; $f=Get-Item out/Lantern-Study-Setup.exe
           $s=[Convert]::ToBase64String([Security.Cryptography.SHA512]::Create().ComputeHash([IO.File]::ReadAllBytes($f.FullName)))
-          "version: $v`nfiles:`n  - url: Lantern-Study-Setup.exe`n    sha512: $s`n    size: $($f.Length)`npath: Lantern-Study-Setup.exe`nsha512: $s`nreleaseDate: '$((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ'))'`n"|Set-Content -NoNewline out/Lantern-Study.yml
+          [IO.File]::WriteAllText((Join-Path $pwd 'out/Lantern-Study.yml'), "version: $v`nfiles:`n  - url: Lantern-Study-Setup.exe`n    sha512: $s`n    size: $($f.Length)`npath: Lantern-Study-Setup.exe`nsha512: $s`nreleaseDate: '$((Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ss.fffZ'))'`n", [Text.UTF8Encoding]::new($false))
           gh release view $env:REL -R $env:DL *>$null; if($LASTEXITCODE){gh release create $env:REL -R $env:DL --draft --title 'Lantern Study' --notes 'A trial.'|Out-Null}
           foreach($n in 'Lantern-Study-Setup.exe','Lantern-Study.yml'){gh release upload $env:REL "out/$n" -R $env:DL --clobber; if($LASTEXITCODE){exit 1}}

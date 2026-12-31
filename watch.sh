@@ -28,9 +28,9 @@ finish apps; finish study; finish lamppost; finish lamppost-windows; finish stud
 look apps apps icons/client-32.png icons/client-48.png icons/client-180.png icons/client-192.png icons/client-512.png icons/client-1024.png icons/client-mask-512.png icons/pro-32.png icons/pro-48.png icons/pro-180.png icons/pro-192.png icons/pro-512.png icons/pro-1024.png icons/pro-mask-512.png
 look study study-app apps/shared
 look lamppost lamppost-app apps/shared
-look lamppost-windows rust/lamppost-native design/lamppost/news.json
-look study-windows rust/study-native study/history.js
-look workshop-windows rust/workshop-native
+look lamppost-windows rust/lamppost-native rust/crates/lantern-updater design/lamppost/news.json
+look study-windows rust/study-native rust/crates/lantern-updater study/history.js
+look workshop-windows rust/workshop-native rust/crates/lantern-updater
 if [ -n "$started" ]; then
   git config user.name "Lantern builds"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
   git add built && git commit -qm "Started:$started" && git push -q
