@@ -18,7 +18,7 @@ jobs:
   windows:
     if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
-    timeout-minutes: 240
+    timeout-minutes: 480
     env:
       NUM: ${{ github.run_number }}
       GH_TOKEN: ${{ github.token }}
