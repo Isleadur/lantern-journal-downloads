@@ -50,7 +50,8 @@ jobs:
           Write-Host 'Phase: nsis'
           choco install nsis -y --no-progress *> out/nsis.txt; $nsis="${env:ProgramFiles(x86)}\NSIS\makensis.exe"
           function Make($version,$to,$fast=$false){Write-Host "Phase: build $version"; $env:WORKSHOP_BUILD=$version; $extra=@(); if($fast){$extra=@('--config','profile.release.lto="thin"','--config','profile.release.codegen-units=16')}; cargo build --release --locked --bin LanternWorkshop @extra *> "out/build.txt"; if($LASTEXITCODE){Write-Host 'FAIL build';exit 1}
-            & $nsis -V2 "-DVERSION=$version" "-DEXE=$pwd\target\release\LanternWorkshop.exe" "-DOUT=$pwd\out\$to" setup/workshop.nsi *> out/setup.txt; if($LASTEXITCODE){Write-Host 'FAIL installer';exit 1}}
+            if(-not (Test-Path "$pwd\target\release\WebView2Loader.dll")){$dll=Get-ChildItem -Path "$env:USERPROFILE\.cargo\registry\src" -Filter 'WebView2Loader.dll' -Recurse -ErrorAction SilentlyContinue|Where-Object{$_.FullName -match 'x64'}|Select-Object -First 1; if($dll){Copy-Item $dll.FullName "$pwd\target\release\WebView2Loader.dll" -Force}}
+            & $nsis -V2 "-DVERSION=$version" "-DEXE=$pwd\target\release\LanternWorkshop.exe" "-DOUT=$pwd\out\$to" setup/workshop.nsi *> out/setup.txt; if($LASTEXITCODE){Write-Host 'FAIL installer'; Get-Content out/setup.txt -Tail 5|ForEach-Object{Write-Host $_}; exit 1}}
           Make '1.0.1' 'Workshop-1.exe' $true; Make '1.0.2' 'Workshop-2.exe' $true; Make "1.0.$(100+$env:NUM)" 'Lantern-Workshop-Setup.exe' $false
       - name: Install, open, update and remove
         run: ./setup/try.ps1
