@@ -21,6 +21,12 @@ check build "Journal and Pro belong together" belong
 check start "Journal and Pro start properly" starts
 check rules "Every app follows the shared rules" python3 tests/rules_check.py "$from"
 check site "The website and Lamppost's page are complete" python3 tests/site_check.py
+if [ -f scripts/check_downloads.py ]; then
+  check downloads "Live download manifests and notes.json answer via GET" python3 scripts/check_downloads.py
+fi
+if [ -f scripts/workshop_smoke.py ]; then
+  check workshop "Workshop navigation guard and smoke checks pass" python3 scripts/workshop_smoke.py
+fi
 if [ -f .agents/memory/scripts/check_memory_budget.py ]; then
   check memory "Agent rules, docs, and memory stay unified and within budget" python3 .agents/memory/scripts/check_memory_budget.py --root . --public-safe --report-file "$log/memory-report.json"
 fi
