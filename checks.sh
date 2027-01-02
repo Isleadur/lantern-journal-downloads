@@ -21,6 +21,9 @@ check build "Journal and Pro belong together" belong
 check start "Journal and Pro start properly" starts
 check rules "Every app follows the shared rules" python3 tests/rules_check.py "$from"
 check site "The website and Lamppost's page are complete" python3 tests/site_check.py
+if [ -f scripts/make_notes.py ]; then
+  check notes "Lamppost notes.json matches source changelogs without BOM" python3 scripts/make_notes.py --check
+fi
 if [ -f scripts/check_downloads.py ]; then
   check downloads "Live download manifests and notes.json answer via GET" python3 scripts/check_downloads.py
 fi
