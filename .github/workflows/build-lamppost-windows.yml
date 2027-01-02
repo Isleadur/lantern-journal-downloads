@@ -50,7 +50,7 @@ jobs:
       - name: Build
         run: |
           New-Item -ItemType Directory -Force out|Out-Null; Copy-Item ../../launcher/notes.json assets/notes.json
-          if('${{ inputs.quick }}' -ne 'true'){cargo test --locked *> out/test.txt; $t=$LASTEXITCODE; Select-String 'test result' out/test.txt|ForEach-Object{Write-Host $_.Line}; if($t){exit 1}}
+          if('${{ inputs.quick }}' -ne 'true'){cargo test --locked *> out/test.txt; $t=$LASTEXITCODE; Select-String 'test result' out/test.txt|ForEach-Object{Write-Host $_.Line}; if($t){Select-String '^error|FAILED' out/test.txt|Select-Object -First 15|ForEach-Object{Write-Host $_.Line}; exit 1}}
           choco install nsis -y --no-progress *> out/nsis.txt; $nsis="${env:ProgramFiles(x86)}\NSIS\makensis.exe"
           function Make($version,$to,$fast=$false){$env:LAMPPOST_BUILD=$version; $extra=@(); if($fast){$extra=@('--config','profile.release.lto="thin"','--config','profile.release.codegen-units=16')}; cargo build --release --locked @extra *> "out/build.txt"; if($LASTEXITCODE){Write-Host 'FAIL build';exit 1}
             & $nsis -V2 "-DVERSION=$version" "-DEXE=$pwd\target\release\Lamppost.exe" "-DOUT=$pwd\out\$to" setup/lamppost.nsi *> out/setup.txt; if($LASTEXITCODE){Write-Host 'FAIL installer';exit 1}}
